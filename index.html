@@ -11,8 +11,17 @@
   section { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
   input, select, button { font-size: 16px; padding: 10px; margin: 4px 0; width: 100%; box-sizing: border-box; border-radius: 8px; border: 1px solid #ccc; }
   button { background: #007aff; color: #fff; border: none; }
-  .btn-borrar { background: #ff3b30; width: auto; padding: 6px 10px; font-size: 14px; }
+  .btn-chico { width: auto; padding: 6px 10px; font-size: 14px; margin: 0 0 0 6px; }
+  .btn-borrar { background: #ff3b30; }
+  .btn-editar { background: #34c759; }
+  .btn-gris { background: #8e8e93; }
   .fila { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #eee; }
+  .pagado { opacity: 0.5; }
+  .chk { width: auto; margin: 0 8px 0 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { padding: 6px 4px; text-align: right; border-bottom: 1px solid #eee; }
+  td:first-child, th:first-child { text-align: left; }
+  small { color: #666; }
 </style>
 </head>
 <body>
@@ -22,20 +31,23 @@
   <section>
     <label>Mes</label>
     <input type="month" id="mes">
-    <p><b>Total del mes:</b> <span id="total">0</span></p>
+    <p><b>Total:</b> <span id="total">0</span></p>
+    <p><b>Pagado:</b> <span id="pagado">0</span></p>
+    <p><b>Pendiente:</b> <span id="pendiente">0</span></p>
   </section>
 
   <section>
-    <h3>Agregar movimiento</h3>
+    <h3 id="formTitulo">Agregar movimiento</h3>
     <input id="nombre" placeholder="Nombre (ej: Pago a Juan)">
     <input id="monto" type="number" placeholder="Monto">
     <select id="moneda"><option>ARS</option><option>USD</option></select>
     <select id="categoria"></select>
-    <button onclick="agregar()">Agregar</button>
+    <button id="btnAgregar" onclick="agregar()">Agregar</button>
+    <button id="btnCancelar" class="btn-gris" style="display:none" onclick="cancelarEdicion()">Cancelar edición</button>
   </section>
 
   <section>
-    <h3>Categorías</h3>
+    <h3>Categorías de este mes</h3>
     <div id="listaCats"></div>
     <input id="nuevaCat" placeholder="Nueva categoría">
     <button onclick="agregarCat()">Agregar categoría</button>
@@ -45,19 +57,52 @@
     <h3>Movimientos del mes</h3>
     <div id="lista"></div>
   </section>
+
+  <section>
+    <h3>Resumen anual</h3>
+    <label>Año</label>
+    <input type="number" id="anio">
+    <table id="tablaAnual"></table>
+  </section>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
+const CATS_DEFAULT = ['BBVA', 'OCA', 'Personas'];
+const NOMBRES_MES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 
-let datos = JSON.parse(localStorage.getItem('misGastos')) || {
-  categorias: ['BBVA', 'OCA', 'Personas'],
-  movs: []
-};
+let datos = JSON.parse(localStorage.getItem('misGastos')) || { catsPorMes: {}, movs: [] };
+if (!datos.catsPorMes) datos.catsPorMes = {};
+if (datos.categorias) {                       // migración de la versión anterior
+  datos.catsPorMes[$('mes') ? new Date().toISOString().slice(0, 7) : '2026-01'] = datos.categorias;
+  delete datos.categorias;
+}
+let editandoId = null;
 
 function guardar() {
   localStorage.setItem('misGastos', JSON.stringify(datos));
   render();
+}
+
+function fmt(n) {
+  return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// Categorías del mes: si el mes no tiene lista, copia la del mes anterior más cercano
+function catsDelMes(mes) {
+  if (!datos.catsPorMes[mes]) {
+    const anteriores = Object.keys(datos.catsPorMes).filter(k => k < mes).sort();
+    datos.catsPorMes[mes] = anteriores.length
+      ? [...datos.catsPorMes[anteriores[anteriores.length - 1]]]
+      : [...CATS_DEFAULT];
+  }
+  return datos.catsPorMes[mes];
+}
+
+function resumen(lista) {
+  const t = {};
+  lista.forEach(m => t[m.moneda] = (t[m.moneda] || 0) + m.monto);
+  return Object.entries(t).map(([k, v]) => `${fmt(v)} ${k}`).join(' | ') || '0';
 }
 
 function agregar() {
@@ -65,68 +110,131 @@ function agregar() {
   const monto = parseFloat($('monto').value);
   if (!nombre || !monto) return alert('Completa nombre y monto');
 
-  datos.movs.push({
-    id: Date.now(),
+  const datosMov = {
     mes: $('mes').value,
     nombre: nombre,
     monto: monto,
     moneda: $('moneda').value,
     categoria: $('categoria').value
-  });
+  };
 
+  if (editandoId) {
+    Object.assign(datos.movs.find(m => m.id === editandoId), datosMov);
+    cancelarEdicion();
+  } else {
+    datos.movs.push({ id: Date.now(), pagado: false, ...datosMov });
+    $('nombre').value = '';
+    $('monto').value = '';
+  }
+  guardar();
+}
+
+function editar(id) {
+  const m = datos.movs.find(x => x.id === id);
+  editandoId = id;
+  $('nombre').value = m.nombre;
+  $('monto').value = m.monto;
+  $('moneda').value = m.moneda;
+  const sel = $('categoria');
+  if (![...sel.options].some(o => o.value === m.categoria)) sel.add(new Option(m.categoria, m.categoria));
+  sel.value = m.categoria;
+  $('formTitulo').textContent = 'Editando movimiento';
+  $('btnAgregar').textContent = 'Guardar cambios';
+  $('btnCancelar').style.display = 'block';
+  window.scrollTo(0, 0);
+}
+
+function cancelarEdicion() {
+  editandoId = null;
   $('nombre').value = '';
   $('monto').value = '';
+  $('formTitulo').textContent = 'Agregar movimiento';
+  $('btnAgregar').textContent = 'Agregar';
+  $('btnCancelar').style.display = 'none';
+}
+
+function togglePagado(id) {
+  const m = datos.movs.find(x => x.id === id);
+  m.pagado = !m.pagado;
   guardar();
 }
 
 function borrarMov(id) {
   if (!confirm('¿Borrar este movimiento?')) return;
   datos.movs = datos.movs.filter(m => m.id !== id);
+  if (editandoId === id) cancelarEdicion();
   guardar();
 }
 
 function agregarCat() {
   const c = $('nuevaCat').value.trim();
   if (!c) return;
-  datos.categorias.push(c);
+  catsDelMes($('mes').value).push(c);
   $('nuevaCat').value = '';
   guardar();
 }
 
 function borrarCat(i) {
-  if (!confirm('¿Borrar esta categoría?')) return;
-  datos.categorias.splice(i, 1);
+  if (!confirm('¿Borrar esta categoría de este mes?')) return;
+  catsDelMes($('mes').value).splice(i, 1);
   guardar();
+}
+
+function renderAnual() {
+  const anio = $('anio').value;
+  let filas = '', tA = 0, tU = 0, pA = 0, pU = 0;
+  for (let i = 1; i <= 12; i++) {
+    const mes = `${anio}-${String(i).padStart(2, '0')}`;
+    const movs = datos.movs.filter(m => m.mes === mes);
+    const suma = (mon, soloPagados) => movs
+      .filter(m => m.moneda === mon && (!soloPagados || m.pagado))
+      .reduce((s, m) => s + m.monto, 0);
+    const ta = suma('ARS', false), tu = suma('USD', false);
+    const pa = suma('ARS', true), pu = suma('USD', true);
+    tA += ta; tU += tu; pA += pa; pU += pu;
+    filas += `<tr><td>${NOMBRES_MES[i - 1]}</td><td>${fmt(ta)}</td><td>${fmt(tu)}</td><td>${fmt(pa)}</td><td>${fmt(pu)}</td></tr>`;
+  }
+  $('tablaAnual').innerHTML =
+    `<tr><th>Mes</th><th>ARS</th><th>USD</th><th>Pagado ARS</th><th>Pagado USD</th></tr>` +
+    filas +
+    `<tr><th>Total</th><th>${fmt(tA)}</th><th>${fmt(tU)}</th><th>${fmt(pA)}</th><th>${fmt(pU)}</th></tr>`;
 }
 
 function render() {
   const mes = $('mes').value;
+  const cats = catsDelMes(mes);
 
-  // Categorías
-  $('categoria').innerHTML = datos.categorias.map(c => `<option>${c}</option>`).join('');
-  $('listaCats').innerHTML = datos.categorias.map((c, i) =>
-    `<div class="fila"><span>${c}</span><button class="btn-borrar" onclick="borrarCat(${i})">Borrar</button></div>`
-  ).join('');
+  $('categoria').innerHTML = cats.map(c => `<option>${c}</option>`).join('');
+  $('listaCats').innerHTML = cats.map((c, i) =>
+    `<div class="fila"><span>${c}</span><button class="btn-chico btn-borrar" onclick="borrarCat(${i})">Borrar</button></div>`
+  ).join('') || '<p>Sin categorías este mes.</p>';
 
-  // Movimientos del mes
   const movs = datos.movs.filter(m => m.mes === mes);
-
-  // Totales por moneda
-  const totales = {};
-  movs.forEach(m => totales[m.moneda] = (totales[m.moneda] || 0) + m.monto);
-  $('total').textContent = Object.entries(totales)
-    .map(([mon, v]) => `${v.toLocaleString('es-AR')} ${mon}`).join(' | ') || '0';
+  $('total').textContent = resumen(movs);
+  $('pagado').textContent = resumen(movs.filter(m => m.pagado));
+  $('pendiente').textContent = resumen(movs.filter(m => !m.pagado));
 
   $('lista').innerHTML = movs.map(m =>
-    `<div class="fila">
-       <span>${m.nombre} <small>(${m.categoria})</small><br>${m.monto.toLocaleString('es-AR')} ${m.moneda}</span>
-       <button class="btn-borrar" onclick="borrarMov(${m.id})">X</button>
+    `<div class="fila ${m.pagado ? 'pagado' : ''}">
+       <div>
+         <input type="checkbox" class="chk" ${m.pagado ? 'checked' : ''} onchange="togglePagado(${m.id})">
+         ${m.nombre} <small>(${m.categoria})</small><br>
+         <small>${fmt(m.monto)} ${m.moneda}</small>
+       </div>
+       <div>
+         <button class="btn-chico btn-editar" onclick="editar(${m.id})">Editar</button>
+         <button class="btn-chico btn-borrar" onclick="borrarMov(${m.id})">X</button>
+       </div>
      </div>`
   ).join('') || '<p>No hay movimientos este mes.</p>';
+
+  renderAnual();
 }
 
 $('mes').value = new Date().toISOString().slice(0, 7);
+$('anio').value = new Date().getFullYear();
 $('mes').onchange = render;
+$('anio').onchange = renderAnual;
 render();
 </script>
 </body>
