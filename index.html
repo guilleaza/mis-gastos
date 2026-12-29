@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mis Gastos</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #f2f2f7; margin: 0; padding: 16px; }
+  .wrap { max-width: 600px; margin: auto; }
+  h1 { font-size: 24px; }
+  section { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  input, select, button { font-size: 16px; padding: 10px; margin: 4px 0; width: 100%; box-sizing: border-box; border-radius: 8px; border: 1px solid #ccc; }
+  button { background: #007aff; color: #fff; border: none; }
+  .btn-borrar { background: #ff3b30; width: auto; padding: 6px 10px; font-size: 14px; }
+  .fila { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #eee; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Mis Gastos</h1>
+
+  <section>
+    <label>Mes</label>
+    <input type="month" id="mes">
+    <p><b>Total del mes:</b> <span id="total">0</span></p>
+  </section>
+
+  <section>
+    <h3>Agregar movimiento</h3>
+    <input id="nombre" placeholder="Nombre (ej: Pago a Juan)">
+    <input id="monto" type="number" placeholder="Monto">
+    <select id="moneda"><option>ARS</option><option>USD</option></select>
+    <select id="categoria"></select>
+    <button onclick="agregar()">Agregar</button>
+  </section>
+
+  <section>
+    <h3>Categorías</h3>
+    <div id="listaCats"></div>
+    <input id="nuevaCat" placeholder="Nueva categoría">
+    <button onclick="agregarCat()">Agregar categoría</button>
+  </section>
+
+  <section>
+    <h3>Movimientos del mes</h3>
+    <div id="lista"></div>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+let datos = JSON.parse(localStorage.getItem('misGastos')) || {
+  categorias: ['BBVA', 'OCA', 'Personas'],
+  movs: []
+};
+
+function guardar() {
+  localStorage.setItem('misGastos', JSON.stringify(datos));
+  render();
+}
+
+function agregar() {
+  const nombre = $('nombre').value.trim();
+  const monto = parseFloat($('monto').value);
+  if (!nombre || !monto) return alert('Completa nombre y monto');
+
+  datos.movs.push({
+    id: Date.now(),
+    mes: $('mes').value,
+    nombre: nombre,
+    monto: monto,
+    moneda: $('moneda').value,
+    categoria: $('categoria').value
+  });
+
+  $('nombre').value = '';
+  $('monto').value = '';
+  guardar();
+}
+
+function borrarMov(id) {
+  if (!confirm('¿Borrar este movimiento?')) return;
+  datos.movs = datos.movs.filter(m => m.id !== id);
+  guardar();
+}
+
+function agregarCat() {
+  const c = $('nuevaCat').value.trim();
+  if (!c) return;
+  datos.categorias.push(c);
+  $('nuevaCat').value = '';
+  guardar();
+}
+
+function borrarCat(i) {
+  if (!confirm('¿Borrar esta categoría?')) return;
+  datos.categorias.splice(i, 1);
+  guardar();
+}
+
+function render() {
+  const mes = $('mes').value;
+
+  // Categorías
+  $('categoria').innerHTML = datos.categorias.map(c => `<option>${c}</option>`).join('');
+  $('listaCats').innerHTML = datos.categorias.map((c, i) =>
+    `<div class="fila"><span>${c}</span><button class="btn-borrar" onclick="borrarCat(${i})">Borrar</button></div>`
+  ).join('');
+
+  // Movimientos del mes
+  const movs = datos.movs.filter(m => m.mes === mes);
+
+  // Totales por moneda
+  const totales = {};
+  movs.forEach(m => totales[m.moneda] = (totales[m.moneda] || 0) + m.monto);
+  $('total').textContent = Object.entries(totales)
+    .map(([mon, v]) => `${v.toLocaleString('es-AR')} ${mon}`).join(' | ') || '0';
+
+  $('lista').innerHTML = movs.map(m =>
+    `<div class="fila">
+       <span>${m.nombre} <small>(${m.categoria})</small><br>${m.monto.toLocaleString('es-AR')} ${m.moneda}</span>
+       <button class="btn-borrar" onclick="borrarMov(${m.id})">X</button>
+     </div>`
+  ).join('') || '<p>No hay movimientos este mes.</p>';
+}
+
+$('mes').value = new Date().toISOString().slice(0, 7);
+$('mes').onchange = render;
+render();
+</script>
+</body>
+</html>
