@@ -80,12 +80,7 @@
 </div>
 
 <script>
-// Import the functions you need from the SDKs you need
-import { initializeApp } from "firebase/app";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
-
-// Your web app's Firebase configuration
+// ====== CONFIGURACIÓN DE FIREBASE ======
 const firebaseConfig = {
   apiKey: "AIzaSyBtX2TBlP0JmjRv5ogIovg9knmyI9LXntw",
   authDomain: "mis-gastos-d66cc.firebaseapp.com",
@@ -94,9 +89,7 @@ const firebaseConfig = {
   messagingSenderId: "973252030665",
   appId: "1:973252030665:web:aa274786b6ab84a2ab5d18"
 };
-
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
+// ========================================
 
 let auth, db;
 try {
@@ -105,9 +98,7 @@ try {
   db = firebase.firestore();
 } catch (e) {
   document.body.innerHTML = `<div style="padding:20px;font-family:system-ui">
-    <h2>Error de configuración</h2>
-    <p>${e.message}</p>
-    <p>Revisa el firebaseConfig en index.html.</p></div>`;
+    <h2>Error de configuración</h2><p>${e.message}</p></div>`;
   throw e;
 }
 
