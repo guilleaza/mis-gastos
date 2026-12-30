@@ -30,7 +30,7 @@
 </head>
 <body>
 
-<div id="login" class="wrap" style="display:none">
+<div id="login" class="wrap" style="display:block">
   <h1>Mis Gastos</h1>
   <p>Inicia sesión para ver tus datos</p>
   <button onclick="iniciarSesion()">Entrar con Google</button>
@@ -98,9 +98,18 @@ const firebaseConfig = {
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 
-firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
-const db = firebase.firestore();
+let auth, db;
+try {
+  firebase.initializeApp(firebaseConfig);
+  auth = firebase.auth();
+  db = firebase.firestore();
+} catch (e) {
+  document.body.innerHTML = `<div style="padding:20px;font-family:system-ui">
+    <h2>Error de configuración</h2>
+    <p>${e.message}</p>
+    <p>Revisa el firebaseConfig en index.html.</p></div>`;
+  throw e;
+}
 
 const $ = id => document.getElementById(id);
 const CATS_DEFAULT = ['BBVA', 'OCA', 'Personas'];
