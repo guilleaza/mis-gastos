@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mis Gastos</title>
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
   body { font-family: system-ui, sans-serif; background: #f2f2f7; margin: 0; padding: 16px; }
   .wrap { max-width: 600px; margin: auto; }
@@ -18,6 +20,7 @@
   .fila { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #eee; }
   .pagado { opacity: 0.5; }
   .chk { width: auto; margin: 0 8px 0 0; }
+  .alerta { padding: 10px; border-radius: 8px; margin: 6px 0; background: #fff4e5; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   td, th { padding: 6px 4px; text-align: right; border-bottom: 1px solid #eee; }
   td:first-child, th:first-child { text-align: left; }
@@ -40,6 +43,11 @@
   <h1>Mis Gastos</h1>
 
   <section>
+    <h3>Avisos</h3>
+    <div id="alertas"></div>
+  </section>
+
+  <section>
     <label>Mes</label>
     <input type="month" id="mes">
     <p><b>Total:</b> <span id="total">0</span></p>
@@ -49,10 +57,15 @@
 
   <section>
     <h3 id="formTitulo">Agregar movimiento</h3>
-    <input id="nombre" placeholder="Nombre (ej: Pago a Juan)">
+    <input id="nombre" placeholder="Nombre (ej: BBVA, Celular, Juan)">
     <input id="monto" type="number" placeholder="Monto">
     <select id="moneda"><option>ARS</option><option>USD</option></select>
     <select id="categoria"></select>
+    <select id="tipo" onchange="toggleDia()">
+      <option value="fija">Fecha fija (vence un día del mes)</option>
+      <option value="libre">Sin fecha (deuda para recordar)</option>
+    </select>
+    <input id="dia" type="number" min="1" max="31" placeholder="Día de vencimiento (1 a 31)">
     <button id="btnAgregar" onclick="agregar()">Agregar</button>
     <button id="btnCancelar" class="btn-gris" style="display:none" onclick="cancelarEdicion()">Cancelar edición</button>
   </section>
@@ -80,7 +93,12 @@
 </div>
 
 <script>
-// ====== CONFIGURACIÓN DE FIREBASE ======
+// Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
 const firebaseConfig = {
   apiKey: "AIzaSyBtX2TBlP0JmjRv5ogIovg9knmyI9LXntw",
   authDomain: "mis-gastos-d66cc.firebaseapp.com",
@@ -89,7 +107,9 @@ const firebaseConfig = {
   messagingSenderId: "973252030665",
   appId: "1:973252030665:web:aa274786b6ab84a2ab5d18"
 };
-// ========================================
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
 
 let auth, db;
 try {
@@ -109,8 +129,7 @@ const NOMBRES_MES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','A
 let datos = JSON.parse(localStorage.getItem('misGastos')) || { catsPorMes: {}, movs: [] };
 if (!datos.catsPorMes) datos.catsPorMes = {};
 let editandoId = null;
-let refNube = null;      // documento del usuario en la nube
-let cargandoNube = false;
+let refNube = null;
 
 // ---------- LOGIN ----------
 function iniciarSesion() {
@@ -137,14 +156,13 @@ auth.onAuthStateChanged(user => {
 function conectarNube(uid) {
   refNube = db.collection('usuarios').doc(uid);
   refNube.onSnapshot(doc => {
-    if (doc.metadata.hasPendingWrites) return;   // cambio propio, ya está en pantalla
+    if (doc.metadata.hasPendingWrites) return;
     if (doc.exists) {
       datos = JSON.parse(doc.data().json);
       if (!datos.catsPorMes) datos.catsPorMes = {};
       localStorage.setItem('misGastos', JSON.stringify(datos));
       render();
     } else {
-      // primera vez: sube lo que tengas guardado en el teléfono
       guardar();
     }
   });
@@ -177,17 +195,27 @@ function resumen(lista) {
   return Object.entries(t).map(([k, v]) => `${fmt(v)} ${k}`).join(' | ') || '0';
 }
 
+function toggleDia() {
+  $('dia').style.display = $('tipo').value === 'fija' ? 'block' : 'none';
+}
+
 function agregar() {
   const nombre = $('nombre').value.trim();
   const monto = parseFloat($('monto').value);
+  const tipo = $('tipo').value;
+  const dia = parseInt($('dia').value);
+
   if (!nombre || !monto) return alert('Completa nombre y monto');
+  if (tipo === 'fija' && (!dia || dia < 1 || dia > 31)) return alert('Pon un día de vencimiento entre 1 y 31');
 
   const datosMov = {
     mes: $('mes').value,
     nombre: nombre,
     monto: monto,
     moneda: $('moneda').value,
-    categoria: $('categoria').value
+    categoria: $('categoria').value,
+    tipo: tipo,
+    dia: tipo === 'fija' ? dia : null
   };
 
   if (editandoId) {
@@ -197,6 +225,7 @@ function agregar() {
     datos.movs.push({ id: Date.now(), pagado: false, ...datosMov });
     $('nombre').value = '';
     $('monto').value = '';
+    $('dia').value = '';
   }
   guardar();
 }
@@ -210,6 +239,9 @@ function editar(id) {
   const sel = $('categoria');
   if (![...sel.options].some(o => o.value === m.categoria)) sel.add(new Option(m.categoria, m.categoria));
   sel.value = m.categoria;
+  $('tipo').value = m.tipo || 'libre';
+  $('dia').value = m.dia || '';
+  toggleDia();
   $('formTitulo').textContent = 'Editando movimiento';
   $('btnAgregar').textContent = 'Guardar cambios';
   $('btnCancelar').style.display = 'block';
@@ -220,9 +252,11 @@ function cancelarEdicion() {
   editandoId = null;
   $('nombre').value = '';
   $('monto').value = '';
+  $('dia').value = '';
   $('formTitulo').textContent = 'Agregar movimiento';
   $('btnAgregar').textContent = 'Agregar';
   $('btnCancelar').style.display = 'none';
+  toggleDia();
 }
 
 function togglePagado(id) {
@@ -252,6 +286,32 @@ function borrarCat(i) {
   guardar();
 }
 
+// ---------- AVISOS ----------
+function renderAlertas() {
+  const hoy = new Date();
+  const mesHoy = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
+  const diaHoy = hoy.getDate();
+  const pendientes = datos.movs.filter(m => m.mes === mesHoy && !m.pagado);
+  const avisos = [];
+
+  pendientes.forEach(m => {
+    if (m.tipo === 'fija' && m.dia) {
+      const diff = m.dia - diaHoy;
+      if (diff < 0) avisos.push(`🔴 <b>${m.nombre}</b> venció el día ${m.dia} y sigue pendiente`);
+      else if (diff === 0) avisos.push(`🔴 <b>${m.nombre}</b> vence HOY`);
+      else if (diff === 1) avisos.push(`🟠 <b>${m.nombre}</b> vence MAÑANA`);
+      else if (diff === 3) avisos.push(`🟡 <b>${m.nombre}</b> vence en 3 días`);
+    } else if (m.tipo === 'libre') {
+      avisos.push(`📌 Pendiente: <b>${m.nombre}</b> (${fmt(m.monto)} ${m.moneda})`);
+    }
+  });
+
+  $('alertas').innerHTML = avisos.length
+    ? avisos.map(a => `<div class="alerta">${a}</div>`).join('')
+    : '<p>Sin avisos por ahora.</p>';
+}
+
+// ---------- RENDER ----------
 function renderAnual() {
   const anio = $('anio').value;
   let filas = '', tA = 0, tU = 0, pA = 0, pU = 0;
@@ -291,7 +351,7 @@ function render() {
        <div>
          <input type="checkbox" class="chk" ${m.pagado ? 'checked' : ''} onchange="togglePagado(${m.id})">
          ${m.nombre} <small>(${m.categoria})</small><br>
-         <small>${fmt(m.monto)} ${m.moneda}</small>
+         <small>${fmt(m.monto)} ${m.moneda}${m.tipo === 'fija' && m.dia ? ' · vence día ' + m.dia : ''}${m.tipo === 'libre' ? ' · sin fecha' : ''}</small>
        </div>
        <div>
          <button class="btn-chico btn-editar" onclick="editar(${m.id})">Editar</button>
@@ -300,6 +360,7 @@ function render() {
      </div>`
   ).join('') || '<p>No hay movimientos este mes.</p>';
 
+  renderAlertas();
   renderAnual();
 }
 
@@ -307,7 +368,7 @@ $('mes').value = new Date().toISOString().slice(0, 7);
 $('anio').value = new Date().getFullYear();
 $('mes').onchange = render;
 $('anio').onchange = renderAnual;
-render();
+toggleDia();
 </script>
 </body>
 </html>
