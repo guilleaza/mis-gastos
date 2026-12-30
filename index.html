@@ -114,7 +114,7 @@ let cargandoNube = false;
 
 // ---------- LOGIN ----------
 function iniciarSesion() {
-  auth.signInWithRedirect(new firebase.auth.GoogleAuthProvider())
+  auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())
     .catch(e => alert("Error: " + e.code + "\n" + e.message));
 }
 
