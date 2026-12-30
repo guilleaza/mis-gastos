@@ -22,10 +22,21 @@
   td, th { padding: 6px 4px; text-align: right; border-bottom: 1px solid #eee; }
   td:first-child, th:first-child { text-align: left; }
   small { color: #666; }
+  #login { text-align: center; padding-top: 40vh; }
 </style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 </head>
 <body>
-<div class="wrap">
+
+<div id="login" class="wrap" style="display:none">
+  <h1>Mis Gastos</h1>
+  <p>Inicia sesión para ver tus datos</p>
+  <button onclick="iniciarSesion()">Entrar con Google</button>
+</div>
+
+<div id="app" class="wrap" style="display:none">
   <h1>Mis Gastos</h1>
 
   <section>
@@ -64,31 +75,95 @@
     <input type="number" id="anio">
     <table id="tablaAnual"></table>
   </section>
+
+  <button class="btn-gris" onclick="cerrarSesion()">Cerrar sesión</button>
 </div>
 
 <script>
+// ====== PEGA AQUÍ TU CONFIGURACIÓN DE FIREBASE ======
+const firebaseConfig = {
+  // Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+const firebaseConfig = {
+  apiKey: "AIzaSyBtX2TBlP0JmjRv5ogIovg9knmyI9LXntw",
+  authDomain: "mis-gastos-d66cc.firebaseapp.com",
+  projectId: "mis-gastos-d66cc",
+  storageBucket: "mis-gastos-d66cc.firebasestorage.app",
+  messagingSenderId: "973252030665",
+  appId: "1:973252030665:web:aa274786b6ab84a2ab5d18"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+};
+// ====================================================
+
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+
 const $ = id => document.getElementById(id);
 const CATS_DEFAULT = ['BBVA', 'OCA', 'Personas'];
 const NOMBRES_MES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 
 let datos = JSON.parse(localStorage.getItem('misGastos')) || { catsPorMes: {}, movs: [] };
 if (!datos.catsPorMes) datos.catsPorMes = {};
-if (datos.categorias) {                       // migración de la versión anterior
-  datos.catsPorMes[$('mes') ? new Date().toISOString().slice(0, 7) : '2026-01'] = datos.categorias;
-  delete datos.categorias;
-}
 let editandoId = null;
+let refNube = null;      // documento del usuario en la nube
+let cargandoNube = false;
+
+// ---------- LOGIN ----------
+function iniciarSesion() {
+  auth.signInWithRedirect(new firebase.auth.GoogleAuthProvider());
+}
+
+function cerrarSesion() {
+  auth.signOut().then(() => location.reload());
+}
+
+auth.onAuthStateChanged(user => {
+  if (!user) {
+    $('login').style.display = 'block';
+    $('app').style.display = 'none';
+    return;
+  }
+  $('login').style.display = 'none';
+  $('app').style.display = 'block';
+  conectarNube(user.uid);
+});
+
+// ---------- NUBE ----------
+function conectarNube(uid) {
+  refNube = db.collection('usuarios').doc(uid);
+  refNube.onSnapshot(doc => {
+    if (doc.metadata.hasPendingWrites) return;   // cambio propio, ya está en pantalla
+    if (doc.exists) {
+      datos = JSON.parse(doc.data().json);
+      if (!datos.catsPorMes) datos.catsPorMes = {};
+      localStorage.setItem('misGastos', JSON.stringify(datos));
+      render();
+    } else {
+      // primera vez: sube lo que tengas guardado en el teléfono
+      guardar();
+    }
+  });
+}
 
 function guardar() {
   localStorage.setItem('misGastos', JSON.stringify(datos));
+  if (refNube) refNube.set({ json: JSON.stringify(datos) });
   render();
 }
 
+// ---------- LÓGICA ----------
 function fmt(n) {
   return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-// Categorías del mes: si el mes no tiene lista, copia la del mes anterior más cercano
 function catsDelMes(mes) {
   if (!datos.catsPorMes[mes]) {
     const anteriores = Object.keys(datos.catsPorMes).filter(k => k < mes).sort();
